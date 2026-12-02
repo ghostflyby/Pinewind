@@ -9,7 +9,7 @@
 
 /*
  * Curated entry point into the installed libgit2 headers, located through
- * the pkg-config file selected in Package.swift. A custom umbrella header
+ * pkg-config or externally supplied search paths. A shared umbrella header
  * instead of SwiftPM's auto-generated umbrella-directory module map lets
  * Windows (MSVC / clang-cl) compatibility shims be applied in front of
  * git2.h — a cSetting -D doesn't reach the Swift importer's module build,

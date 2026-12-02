@@ -74,6 +74,20 @@ jobs:
           echo "PKG_CONFIG_PATH=$pc_dir" >> "$GITHUB_ENV"
       - name: swift test
         run: swift test --parallel
+      - name: Check Git2 traits with Swift Build when available
+        run: |
+          swift_help=$(swift build --help)
+          if [[ "$swift_help" == *swiftbuild* ]]; then
+            prefix="$GITHUB_WORKSPACE/vcpkg-trees/arm64-osx-15/arm64-osx-15"
+            python3 Scripts/check-git2-traits.py --build-system swiftbuild --include-dir "$prefix/include" --library-dir "$prefix/lib"
+          fi
+      - name: Preserve Swift Build trait-check logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: git2-trait-checks-swiftbuild
+          path: .build/git2-trait-checks/**/*.log
+          if-no-files-found: ignore
 
   macos-static-binary:
     name: macOS · static pinewind binary
@@ -153,15 +167,19 @@ jobs:
           if-no-files-found: error
 
   linux-test:
-    name: Linux · swift test
+    name: Linux · swift test · ${{ matrix.git2-mode }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        git2-mode: [default, manual]
     container: swift:6.2-noble
     steps:
       - uses: actions/checkout@v7
       - name: Install C dependencies
         run: |
           apt-get update
-          apt-get install -y zlib1g-dev libgit2-dev libssl-dev pkg-config ca-certificates
+          apt-get install -y zlib1g-dev libgit2-dev libssl-dev pkg-config ca-certificates python3
       - name: Identify Linux build environment
         id: swiftpm-environment
         run: |
@@ -176,9 +194,25 @@ jobs:
         uses: actions/cache@v6
         with:
           path: .build
-          key: linux-swiftpm-v1-${{ runner.arch }}-${{ steps.swiftpm-environment.outputs.fingerprint }}-${{ hashFiles('Package.swift', 'Package.resolved') }}
-      - name: swift test
+          key: linux-swiftpm-${{ matrix.git2-mode }}-v1-${{ runner.arch }}-${{ steps.swiftpm-environment.outputs.fingerprint }}-${{ hashFiles('Package.swift', 'Package.resolved') }}
+      - name: Check Git2 traits and inactive system libraries
+        if: matrix.git2-mode == 'default'
+        run: python3 Scripts/check-git2-traits.py --include-dir /usr/include --library-dir /usr/lib/x86_64-linux-gnu
+      - name: Preserve trait-check logs
+        if: always() && matrix.git2-mode == 'default'
+        uses: actions/upload-artifact@v7
+        with:
+          name: git2-trait-checks
+          path: .build/git2-trait-checks/**/*.log
+          if-no-files-found: ignore
+      - name: swift test (default pkg-config)
+        if: matrix.git2-mode == 'default'
         run: swift test --parallel
+      - name: swift test (Manual, with unusable pkg-config override)
+        if: matrix.git2-mode == 'manual'
+        env:
+          LIBGIT2_PKG_CONFIG: /nonexistent/pinewind-manual-must-not-read.pc
+        run: swift test --parallel --traits Git2Manual -Xcc -I/usr/include -Xlinker -L/usr/lib/x86_64-linux-gnu
 
   # Fully static musl binary via the Swift Static Linux SDK. libgit2 and its
   # transitive dependencies are rebuilt against musl with the stock x64-linux

@@ -1,0 +1,5 @@
+module CGit2Manual {
+  header "Git2.h"
+  export *
+  link "git2"
+}
