@@ -2,30 +2,16 @@
 
 import PackageDescription
 
-// libgit2 arrives through pkg-config, with the supplier chosen by whoever
-// builds: LIBGIT2_PKG_CONFIG must hold the absolute path of the libgit2.pc
-// file to link against — any source works (vcpkg, Homebrew cellars,
-// hand-built trees); see CONTRIBUTING.md for the recommended vcpkg
-// manifest flow. One build session targets one destination: the manifest
-// is re-evaluated on every build with fresh environment (the compiled
-// manifest is cached, its execution is not), so pointing the variable at
-// the matching pc — macOS or iOS Simulator — selects the right slice.
-// Without the variable the target falls back to the bare pkg-config name
-// (system paths, Homebrew, apt). Never point it at a library built for
-// another destination: SwiftPM cannot detect the mismatch here.
+// The pkg-config mode accepts a libgit2.pc from any supplier. Manual mode
+// leaves header and library search paths to the consumer; see CONTRIBUTING.md.
 func libgit2PkgConfig() -> String {
   Context.environment["LIBGIT2_PKG_CONFIG"] ?? "libgit2"
 }
 
 #if os(Linux)
-let git2Targets: [Target] = [
-  .systemLibrary(
-    name: "Git2", pkgConfig: libgit2PkgConfig(), providers: [.apt(["libgit2-dev"])])
-]
+  let git2Providers: [SystemPackageProvider] = [.apt(["libgit2-dev"])]
 #else
-let git2Targets: [Target] = [
-  .systemLibrary(name: "Git2", pkgConfig: libgit2PkgConfig())
-]
+  let git2Providers: [SystemPackageProvider] = []
 #endif
 
 let package = Package(
@@ -39,6 +25,11 @@ let package = Package(
     .library(name: "PinewindCommands", targets: ["PinewindCommands"]),
     .executable(name: "pinewind", targets: ["PinewindCLI"]),
   ],
+  traits: [
+    .trait(name: "Git2PkgConfig", description: "Discover libgit2 through pkg-config."),
+    .trait(name: "Git2Manual", description: "Use externally supplied libgit2 build flags."),
+    .default(enabledTraits: ["Git2PkgConfig"]),
+  ],
   dependencies: [
     .package(url: "https://github.com/apple/swift-argument-parser", from: "1.8.2"),
     .package(url: "https://github.com/apple/swift-system", .upToNextMinor(from: "1.8.1")),
@@ -49,6 +40,15 @@ let package = Package(
       revision: "db32ccb46de66f83afad415ccb1609d08dfa5266"),
   ],
   targets: [
+    .systemLibrary(
+      name: "CGit2PkgConfig", pkgConfig: libgit2PkgConfig(), providers: git2Providers),
+    .systemLibrary(name: "CGit2Manual"),
+    .target(
+      name: "Git2",
+      dependencies: [
+        .target(name: "CGit2PkgConfig", condition: .when(traits: ["Git2PkgConfig"])),
+        .target(name: "CGit2Manual", condition: .when(traits: ["Git2Manual"])),
+      ]),
     .executableTarget(
       name: "PinewindCLI",
       dependencies: ["PinewindCommands"]),
@@ -89,5 +89,5 @@ let package = Package(
         .target(name: "Git2"),
       ],
       resources: [.copy("Fixtures")]),
-  ] + git2Targets
+  ]
 )
