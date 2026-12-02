@@ -41,7 +41,10 @@ def main():
             command = [
                 env.get("SWIFT", "swift"), "build", "--build-system", args.build_system, "--target", "Git2",
                 "--scratch-path", scratch, "-v", *traits,
+                # Older Swift Build versions omit direct -Xcc options from
+                # Swift import jobs. Forward through the Swift driver as well.
                 "-Xcc", "-I" + str(Path(args.include_dir).resolve()),
+                "-Xswiftc", "-Xcc", "-Xswiftc", "-I" + str(Path(args.include_dir).resolve()),
                 "-Xlinker", "-L" + str(Path(args.library_dir).resolve()),
             ]
             result = subprocess.run(
@@ -64,9 +67,15 @@ def main():
         # Swift Build constructs PIF settings for even inactive system libraries.
         # Native SwiftPM only consults pkg-config for enabled dependencies.
         if poison:
-            if pkg_map in maps and marker not in log:
+            # Swift 6.2's provider diagnostic names the requested .pc; newer
+            # versions expose the missing Requires entry instead.
+            probe_seen = marker in log or any(
+                "warning:" in line and str(probe) in line
+                for line in log.splitlines()
+            )
+            if pkg_map in maps and not probe_seen:
                 failures.append("enabled pkg-config probe was not resolved")
-            elif pkg_map not in maps and marker in log:
+            elif pkg_map not in maps and probe_seen:
                 if args.build_system == "native":
                     failures.append("inactive pkg-config probe was resolved")
                 else:
